@@ -60,7 +60,7 @@ def _maybe_changed_by_text(txt: str) -> bool:
         return True
     return False
 
-def extract_variables(modeler_reply: str, model: str, temperature: float=0.2) -> List[Dict[str, Any]]:
+def extract_variables(modeler_reply: str, model: str, temperature: float=0.2, *, api_key: str) -> List[Dict[str, Any]]:
     res = run_with_role(
         # agent_name="Variable Definition & Editing",
         role_text=PROMPT_ROLE,
@@ -71,7 +71,7 @@ def extract_variables(modeler_reply: str, model: str, temperature: float=0.2) ->
         json_schema='{"variables":[{"name":"string","symbol":"string","unit":"string","description":"string","default_value":null}]}',
         # rag_enabled=False, 
         rag_snippets="",
-        sources_list=None, citations_parentheses=False
+        sources_list=None, citations_parentheses=False, api_key=api_key
     )
     obj = res.get("conclusion") or _best_effort_parse_json(res.get("reply",""))
     items = (obj or {}).get("variables") or []

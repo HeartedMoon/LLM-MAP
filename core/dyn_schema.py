@@ -144,12 +144,15 @@ def _llm_propose_schema_text(
     role_text: str,
     llm_model: str = "gpt-4o",     # 当未传 call_llm 时，使用 chat_complete 的模型/温度
     llm_temperature: float = 0.2,
+    *, api_key: Optional[str] = None,
 ) -> Optional[dict]:
     """
     通过 LLM 生成 schema shape。
     优先使用外部传入的 call_llm(messages)->str；若未提供，则直接调用 chat_complete。
     仅接受返回 JSON，且包含顶层 key "shape"。
     """
+    if not api_key:
+        return None
     sys = "You are a helpful system that designs concise JSON Schemas for saving key conclusions from an agent's answer."
     usr = f"""Agent: {agent_name}
 Role: {role_text or "<none>"}
@@ -160,7 +163,7 @@ Avoid prose and code fences.
 """
     try:
         messages = [{"role":"system","content":sys},{"role":"user","content":usr}]
-        ans = chat_complete(llm_model, llm_temperature, messages, max_tokens=512, timeout=60)
+        ans = chat_complete(llm_model, llm_temperature, messages, max_tokens=512, timeout=60, api_key=api_key)
 
         m = re.search(r"\{[\s\S]*\}", ans or "")
         if not m:
@@ -191,6 +194,7 @@ def load_or_propose_schema(
     role_text: str = "",
     llm_model: str = "gpt-4o",     # 当未传 call_llm 时，使用 chat_complete 的模型/温度
     llm_temperature: float = 0.2,
+    *, api_key: Optional[str] = None,
 ) -> Tuple[str, dict]:
     """
     最终对外接口（保持你原有的函数名与签名）：
@@ -223,7 +227,7 @@ def load_or_propose_schema(
         return json.dumps(shape, ensure_ascii=False, indent=2), draft
 
     # C. 不走稳定源 → 尝试 LLM 提议（可选）
-    llm_obj = _llm_propose_schema_text(agent_name, role_text, llm_model=llm_model, llm_temperature=llm_temperature)
+    llm_obj = _llm_propose_schema_text(agent_name, role_text, llm_model=llm_model, llm_temperature=llm_temperature, api_key=api_key)
     if isinstance(llm_obj, dict) and isinstance(llm_obj.get("shape"), dict):
         shape = llm_obj["shape"]
         draft = _to_formal_jsonschema(shape)

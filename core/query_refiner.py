@@ -191,7 +191,7 @@ def sanitize_terms(terms):
     return out
 
 
-def refine_query_with_llm(question: str, model: str, temperature: float=0.2) -> Tuple[List[str], List[str], str, Dict]:
+def refine_query_with_llm(question: str, model: str, temperature: float=0.2, *, api_key: str) -> Tuple[List[str], List[str], str, Dict]:
     q = (question or "").strip()
 
     # 规则法兜底（先算好，后面要合并）
@@ -216,7 +216,8 @@ def refine_query_with_llm(question: str, model: str, temperature: float=0.2) -> 
         llm_raw = chat_complete(
             model=model,
             temperature=temperature,
-            messages=msgs
+            messages=msgs,
+            api_key=api_key,
             # max_tokens=1200
         )
         llm_js = _safe_json(llm_raw) or {}

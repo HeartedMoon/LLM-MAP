@@ -8,6 +8,7 @@ from streamlit_extras.stylable_container import stylable_container
 
 # local imports
 sys.path.append(str(Path(__file__).parent))
+from core.api_key_ui import require_visitor_key
 from core.models import load_model_list
 from core.orchestrator import run_with_role, run_no_role, generate_role, extract_agent_and_purpose, _extract_purpose, render_text_with_inline_math
 from core.storage import latest_entry_path, save_session
@@ -263,37 +264,8 @@ def _build_jsonl(paths:list) -> bytes:
 # ---------- Sidebar ----------
 # --- logo on top ---
 st.sidebar.image("./ui/logo.svg", use_container_width=True)
-# 初始化 session state
-if "user_api_key" not in st.session_state:
-    st.session_state.user_api_key = ""
-
-# 始终在侧边栏显示 API 密钥管理
-with st.sidebar:
-    st.markdown("### 🔑 API Settings")
-    
-    if st.session_state.user_api_key or os.environ.get("OPENAI_API_KEY"):
-        st.success("✅ API Key is set")
-        if st.button("Change API Key"):
-            st.session_state.user_api_key = ""
-            if "OPENAI_API_KEY" in os.environ:
-                del os.environ["OPENAI_API_KEY"]
-    else:
-        api_key = st.text_input(
-            "Enter OpenAI API Key",
-            type="password",
-            placeholder="sk-...",
-            help="Get from: https://platform.openai.com/api-keys"
-        )
-        
-        if api_key:
-            st.session_state.user_api_key = api_key
-            os.environ["OPENAI_API_KEY"] = api_key
-            st.success("✅ API Key set successfully!")
-
-# 检查是否有可用的 API 密钥
-if not os.environ.get("OPENAI_API_KEY") and not st.session_state.user_api_key:
-    st.warning("🔑 Please set your OpenAI API Key in the sidebar to continue")
-    st.stop()
+# Never use a process environment credential on the public demo.
+visitor_api_key = require_visitor_key()
 
 models = load_model_list()
 model = st.sidebar.selectbox("Model", models or ["gpt-5-chat-latest"], index=0)
@@ -852,7 +824,7 @@ def core_page():
                             model=model,
                             temperature=temperature,
                             user_profile=up,
-                            purpose=purpose_edit
+                            purpose=purpose_edit, api_key=visitor_api_key
                         )
                         if pick.lower().startswith("chemprocess"):
                             role_text += "After answering, explicitly state whether new variables are defined or existing variables are modified for equations/mass balances. In the final JSON, set `variables_changed` to true or false accordingly; explicitly state whether variables are used in reply. In the final JSON, set `variables_used` to true or false accordingly."
@@ -883,7 +855,7 @@ def core_page():
                                 agent_name=pick,
                                 role_text=role_text,         # 仅 role_text
                                 llm_model=model,
-                                llm_temperature=temperature
+                                llm_temperature=temperature, api_key=visitor_api_key
                             )
                             st.session_state['agent_schema'][pick] = shape_text
                         else:
@@ -915,7 +887,8 @@ def core_page():
         rag_ctx, rag_log = build_rag_ctx_and_log(
             enable=job['rag_enable'], selected=job['rag_sel'], urls=job['rag_urls'],
             upload_paths=upload_paths, query_text=parts['question'],
-            k=job.get('rag_k',8), budget_tokens=job.get('rag_budget',2000), model_name=job['model']
+            k=job.get('rag_k',8), budget_tokens=job.get('rag_budget',2000), model_name=job['model'],
+            api_key=visitor_api_key,
         )
         core_role = st.session_state.get('core_role_text', CORE_ROLE_DEFAULT)
         # core_role = """As the central coordinator in chemical process development, my primary role is strategic decomposition and sequential orchestration of complex tasks. I focus on understanding user requirements, breaking down problems into logical sub-tasks, and progressively executing them through specialized agents.
@@ -931,7 +904,7 @@ def core_page():
                 question=parts['question'], output_format=parts['outfmt'],
                 json_schema='{"stage":"string","decisions":[],"called_agents":[],"notes":""}',
                 rag_snippets=rag_ctx,
-                history_msgs=history_msgs
+                history_msgs=history_msgs, api_key=visitor_api_key
             )
             st.session_state['core_role_sent'] = True
         else:
@@ -942,7 +915,7 @@ def core_page():
                 question=parts['question'], output_format=parts['outfmt'],
                 json_schema='{"stage":"string","decisions":[],"called_agents":[],"notes":""}',
                 rag_snippets=rag_ctx,
-                history_msgs=history_msgs
+                history_msgs=history_msgs, api_key=visitor_api_key
             )
 
         # === 新增：保存历史 JSON（会话内），并把路径写回 saved_to ===
@@ -969,7 +942,7 @@ def core_page():
         if not agents:
             # ⬇️ 联合抽取：返回 dict，包含 agent_name 和 purpose
             js = extract_agent_and_purpose(reply_text, st.session_state.get('user_profile',{}),
-                                        model=job['model'], temperature=0.2)
+                                        model=job['model'], temperature=0.2, api_key=visitor_api_key)
             inferred = js.get("agent_name", "")
             purpose = js.get("purpose", "")
             
@@ -988,7 +961,7 @@ def core_page():
         # —— 关键：把 Core 的回复当作 hint 传给后续 generate_role —— #
         if agents:
             # truncated_reply = reply_text[-800:] if len(reply_text) > 800 else reply_text
-            purpose = _extract_purpose(reply_text, model=model, temperature=0.2)
+            purpose = _extract_purpose(reply_text, model=model, temperature=0.2, api_key=visitor_api_key)
             st.session_state['core_suggest'] = {
                 'agents': agents,
                 'reason': 'core reply',
@@ -1194,7 +1167,7 @@ def agent_page():
 
             if q_raw:
                 # 2) LLM + 规则 聚合为布尔查询
-                must, anyt, boolean_q, dbg = refine_query_with_llm(q_raw, model=job['model'], temperature=0.2)
+                must, anyt, boolean_q, dbg = refine_query_with_llm(q_raw, model=job['model'], temperature=0.2, api_key=visitor_api_key)
                 st.caption('query is refined')
                 query_debug = dbg  # 一定带 reason/llm_raw 等
 
@@ -1257,7 +1230,8 @@ def agent_page():
             job['rag_enable'], job['rag_sel'], job['rag_urls'],
             job['rag_upload_paths'], parts.get('question',""),
             k=job.get('rag_k', 8), budget_tokens=job.get('rag_budget', 2000),
-            model_name=job['model']
+            model_name=job['model'],
+            api_key=visitor_api_key,
         )
         if online_snips:
             rag_ctx = (rag_ctx + "\n\n" + online_snips).strip()
@@ -1346,7 +1320,7 @@ def agent_page():
                 json_schema=schema, rag_snippets=rag_ctx,
                 sources_list=sources_list,
                 citations_parentheses=("literature searcher" in agent_name.lower()),  # 仅文献检索强制括号 DOI
-                history_msgs=history_msgs
+                history_msgs=history_msgs, api_key=visitor_api_key
             )
             # 标记已发过
             st.session_state['agent_role_sent'][agent_name] = True
@@ -1360,7 +1334,7 @@ def agent_page():
                 rag_snippets=rag_ctx,
                 sources_list=sources_list,
                 citations_parentheses=("literature searcher" in agent_name.lower()),
-                history_msgs=history_msgs
+                history_msgs=history_msgs, api_key=visitor_api_key
             )
 
 
@@ -1417,7 +1391,7 @@ def agent_page():
             if need_extract is True:
                 st.session_state['variables']['needextracted'] = need_extract
                 try:
-                    new_vars = extract_variables(reply_text, model=model, temperature=temperature)
+                    new_vars = extract_variables(reply_text, model=model, temperature=temperature, api_key=visitor_api_key)
                     if new_vars:
                         merged, changed = merge_variables(load_variables(st.session_state), new_vars)
                         if changed:

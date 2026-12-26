@@ -145,11 +145,13 @@ def build_snippets(selected_json_paths, upload_paths, urls):
     big_text="\n\n---\n\n".join([d.page_content for d in docs])
     return big_text,len(docs),debug_sources,docs
 
-def build_vectorstore(docs: List[Document]):
+def build_vectorstore(docs: List[Document], *, api_key: str):
     if not docs: return None,[]
     splitter=RecursiveCharacterTextSplitter(chunk_size=1000,chunk_overlap=120)
     chunks=splitter.split_documents(docs)
-    vs=FAISS.from_documents(chunks,OpenAIEmbeddings())
+    if not api_key or not api_key.strip():
+        raise ValueError("An API key is required for document retrieval")
+    vs=FAISS.from_documents(chunks, OpenAIEmbeddings(api_key=api_key))
     return vs,chunks
 
 def _get_encoder(model_name:str):
@@ -184,14 +186,19 @@ def topk_context(vs, query:str, k:int=8, budget_tokens:int=2000, model_name:str=
 
 def build_rag_ctx_and_log(enable, selected, urls, upload_paths, query_text:str,
                           k:int=8, budget_tokens:int=2000, model_name:str="gpt-4o",
-                          extra_texts:str=""):
+                          extra_texts:str="", *, api_key: str):
     if not enable: return "",None
     texts,_count,sources,docs=build_snippets(selected,upload_paths,urls)
     if extra_texts.strip():
         docs.append(Document(page_content=extra_texts,metadata={"source_type":"tmp","source_name":"lit_search"}))
         sources.setdefault("tmp_search",True)
-    vs,splits=build_vectorstore(docs)
-    if vs: ctx,hitstats=topk_context(vs,query=query_text,k=k,budget_tokens=budget_tokens,model_name=model_name)
-    else: ctx,hitstats=(" ",{"k":k,"hits":0,"budget_tokens":budget_tokens})
+    try:
+        vs, splits = build_vectorstore(docs, api_key=api_key)
+        if vs:
+            ctx, hitstats = topk_context(vs, query=query_text, k=k, budget_tokens=budget_tokens, model_name=model_name)
+        else:
+            ctx, hitstats = " ", {"k": k, "hits": 0, "budget_tokens": budget_tokens}
+    except Exception:
+        raise RuntimeError("文档检索失败，请检查 API 密钥、额度和网络连接。") from None
     log={"enabled":True,"sources":sources,"split_chunks":len(splits) if splits else 0,"retrieval":hitstats}
     return ctx,log

@@ -32,10 +32,10 @@ PURPOSE_SYS = (
 PURPOSE_USR = "Conversation snippet:\n{hint}\n\nObjective:"
 
 
-def _extract_purpose(hint: str, model: str, temperature: float=0.2) -> str:
+def _extract_purpose(hint: str, model: str, temperature: float=0.2, *, api_key: str) -> str:
     """向后兼容：仅返回 purpose。内部复用联合抽取。"""
     js = extract_agent_and_purpose(hint=hint, user_profile=st.session_state.get('user_profile',{}),
-                                   model=model, temperature=temperature)
+                                   model=model, temperature=temperature, api_key=api_key)
     return js.get("purpose","")
 
     
@@ -110,7 +110,7 @@ Return JSON with STRICT keys:
 }}
 """
 
-def extract_agent_and_purpose(hint: str, user_profile: dict, model: str, temperature: float=0.2) -> dict:
+def extract_agent_and_purpose(hint: str, user_profile: dict, model: str, temperature: float=0.2, *, api_key: str) -> dict:
     """返回 {"agent_name","purpose","confidence","rationale","raw"}；失败会尽量用启发式补全"""
     from .llm_client import chat_complete
     up = user_profile or {}
@@ -130,7 +130,7 @@ def extract_agent_and_purpose(hint: str, user_profile: dict, model: str, tempera
     ]
     raw = ""
     try:
-        raw = chat_complete(model=model, temperature=temperature, messages=msgs, max_tokens=220)
+        raw = chat_complete(model=model, temperature=temperature, messages=msgs, max_tokens=220, api_key=api_key)
         js = _parse_json_robust(raw) or {}
     except Exception:
         js = {}
@@ -196,7 +196,7 @@ def extract_agent_and_purpose(hint: str, user_profile: dict, model: str, tempera
 
 
 def generate_role(agent: str, model: str, temperature: float=0.2,
-                  user_profile: dict | None = None, purpose: str = "") -> str:
+                  user_profile: dict | None = None, purpose: str = "", *, api_key: str) -> str:
     up = user_profile or {}
     domain = up.get("domain") or "chemical process development"
     background = up.get("background","")
@@ -212,7 +212,7 @@ def generate_role(agent: str, model: str, temperature: float=0.2,
         agent=agent, purpose=purpose, background=background #, objectives=objectives
     )
     msgs = [{"role":"system","content": sys},{"role":"user","content": usr}]
-    role = chat_complete(model=model, temperature=temperature, messages=msgs, max_tokens=300)
+    role = chat_complete(model=model, temperature=temperature, messages=msgs, max_tokens=300, api_key=api_key)
     return (role or f"{agent}: specialist agent for {domain}").strip()
 
 def _enforce_parenthesis_citations(text:str, sources:list) -> str:
@@ -258,7 +258,8 @@ def run_with_role(role_text:str, model:str, temperature:float,
     task_spec:str, examples:str, cot:str, question:str, output_format:str,
     json_schema:str="{}", rag_snippets:str="",
     sources_list=None, citations_parentheses:bool=False,
-    history_msgs: list | None = None  
+    history_msgs: list | None = None,
+    *, api_key: str,
 ):
     """
     sources_list：仅 Literature Searcher 使用的在线检索结果（用于提示与后处理）
@@ -298,7 +299,7 @@ def run_with_role(role_text:str, model:str, temperature:float,
     })
 
     # 调用 LLM
-    reply = chat_complete(model=model, temperature=temperature, messages=msgs)
+    reply = chat_complete(model=model, temperature=temperature, messages=msgs, api_key=api_key)
 
     # 引用保底转换
     if citations_parentheses and sources_list:
@@ -322,7 +323,8 @@ def run_no_role(model:str, temperature:float,
     task_spec:str, examples:str, cot:str, question:str, output_format:str,
     json_schema:str="{}", rag_snippets:str="",
     sources_list=None, citations_parentheses:bool=False, 
-    history_msgs: list | None = None
+    history_msgs: list | None = None,
+    *, api_key: str,
 ):
     """
     sources_list：仅 Literature Searcher 使用的在线检索结果（用于提示与后处理）
@@ -361,7 +363,7 @@ def run_no_role(model:str, temperature:float,
     })
 
     # 调用 LLM
-    reply = chat_complete(model=model, temperature=temperature, messages=msgs)
+    reply = chat_complete(model=model, temperature=temperature, messages=msgs, api_key=api_key)
 
     # 引用保底转换
     if citations_parentheses and sources_list:
